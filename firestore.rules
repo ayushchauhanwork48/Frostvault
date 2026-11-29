@@ -1,0 +1,53 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{uid} {
+      // Encrypted vault KDF salt and verifier metadata
+      match /meta/{docId} {
+        allow read, delete: if request.auth != null && request.auth.uid == uid && docId == 'vault';
+        allow create, update: if request.auth != null
+          && request.auth.uid == uid
+          && docId == 'vault'
+          && request.resource.data.keys().hasAll([
+            'kdf',
+            'iterations',
+            'salt',
+            'verifier',
+            'passwordEpoch',
+            'updatedAt'
+          ])
+          && request.resource.data.kdf == 'PBKDF2-SHA256'
+          && request.resource.data.iterations is int
+          && request.resource.data.iterations >= 100000
+          && request.resource.data.salt is string
+          && request.resource.data.passwordEpoch is int
+          && request.resource.data.updatedAt is number;
+      }
+
+      // Encrypted note documents (plaintext never leaves the client)
+      match /notes/{noteId} {
+        allow read, delete: if request.auth != null && request.auth.uid == uid;
+        allow create, update: if request.auth != null
+          && request.auth.uid == uid
+          && request.resource.data.keys().hasAll([
+            'id',
+            'iv',
+            'ciphertext',
+            'updatedAt',
+            'deletedAt'
+          ])
+          && request.resource.data.id == noteId
+          && request.resource.data.iv is string
+          && request.resource.data.ciphertext is string
+          && request.resource.data.updatedAt is number
+          && (request.resource.data.deletedAt == null || request.resource.data.deletedAt is number);
+      }
+    }
+
+    // Deny all other paths by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

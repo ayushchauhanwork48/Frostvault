@@ -1,0 +1,107 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    color-scheme: light;
+    --frost-bg: #e7edf3;
+    --frost-surface: #f3f6fa;
+    --frost-elevated: #ffffff;
+    --frost-border: #ccd7e3;
+    --frost-text: #16202b;
+    --frost-muted: #52657a;
+  }
+
+  .dark {
+    color-scheme: dark;
+    --frost-bg: #0b1016;
+    --frost-surface: #111822;
+    --frost-elevated: #17212e;
+    --frost-border: #243345;
+    --frost-text: #e3ebf3;
+    --frost-muted: #8498ae;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    background-color: var(--frost-bg);
+    color: var(--frost-text);
+    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+/* Gloomy winter atmospheric backdrop */
+.winter-backdrop {
+  background-color: var(--frost-bg);
+  background-image:
+    radial-gradient(ellipse 80% 55% at 50% -10%, rgba(125, 211, 252, 0.12), transparent 70%),
+    radial-gradient(ellipse 60% 45% at 90% 100%, rgba(71, 85, 105, 0.16), transparent 65%);
+}
+
+.dark .winter-backdrop {
+  background-image:
+    radial-gradient(ellipse 80% 55% at 50% -10%, rgba(56, 189, 248, 0.1), transparent 70%),
+    radial-gradient(ellipse 60% 50% at 85% 95%, rgba(30, 58, 95, 0.22), transparent 65%);
+}
+
+/* Subtle falling frost particles for lock & onboarding screens */
+@keyframes snowfall {
+  0% {
+    transform: translate3d(0, -10vh, 0);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.55;
+  }
+  85% {
+    opacity: 0.45;
+  }
+  100% {
+    transform: translate3d(18px, 105vh, 0);
+    opacity: 0;
+  }
+}
+
+.snowflake-dot {
+  position: absolute;
+  top: 0;
+  border-radius: 9999px;
+  background: currentColor;
+  pointer-events: none;
+  animation: snowfall linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .snowflake-dot {
+    display: none;
+  }
+}
+
+/* Custom subtle scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.35);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.55);
+}
+
+.pb-safe {
+  padding-bottom: max(1rem, env(safe-area-inset-bottom));
+}
