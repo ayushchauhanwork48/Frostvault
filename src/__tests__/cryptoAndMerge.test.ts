@@ -153,3 +153,45 @@ describe('mergeNotesLWW', () => {
     expect(byId.get('c')?.title).toBe('From another device');
   });
 });
+
+describe('exportBundle', () => {
+  it('builds and validates a FrostVault v1 encrypted backup bundle', async () => {
+    const { buildEncryptedExportBundle, parseEncryptedExportBundle } = await import(
+      '../crypto/exportBundle'
+    );
+    const salt = generateSalt();
+    const key = await deriveVaultKey('frost-export-pass', salt, 10_000);
+    const verifier = await createVerifier(key);
+    const note = await encryptNote(key, {
+      id: 'exp-1',
+      title: 'Exported Note',
+      body: 'Secret payload',
+      pinned: false,
+      createdAt: 1000,
+      updatedAt: 2000,
+      deletedAt: null,
+    });
+
+    const bundle = buildEncryptedExportBundle(
+      {
+        kdf: 'PBKDF2-SHA256',
+        iterations: 10_000,
+        salt,
+        verifier,
+        passwordEpoch: 1,
+        updatedAt: 2000,
+      },
+      [note],
+    );
+
+    const parsed = parseEncryptedExportBundle(JSON.stringify(bundle));
+    expect(parsed.format).toBe('frostvault-encrypted-export-v1');
+    expect(parsed.notes).toHaveLength(1);
+    expect(parsed.notes[0].id).toBe('exp-1');
+
+    expect(() => parseEncryptedExportBundle('not-json')).toThrow(/not valid JSON/);
+    expect(() => parseEncryptedExportBundle('{"format":"wrong"}')).toThrow(
+      /Unsupported backup format/,
+    );
+  });
+});

@@ -6,3 +6,12 @@ dist
 *.log
 *.tsbuildinfo
 .DS_Store
+*.apk
+*.aab
+*.jks
+*.keystore
+android/local.properties
+android/app/build/
+android/build/
+android/.gradle/
+android/capacitor-cordova-android-plugins/build/

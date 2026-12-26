@@ -12,6 +12,7 @@ import {
   ShieldAlert,
   Sun,
   Trash2,
+  Upload,
   UploadCloud,
 } from 'lucide-react';
 import type { ThemeMode } from '../hooks/useTheme';
@@ -50,6 +51,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     restoreFromCloud,
     deleteCloudBackup,
     exportEncryptedJson,
+    importEncryptedJson,
   } = useVault();
 
   // Change password state
@@ -71,6 +73,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [needsBackupPassword, setNeedsBackupPassword] = useState(false);
   const [backupPasswordInput, setBackupPasswordInput] = useState('');
   const [confirmDeleteBackup, setConfirmDeleteBackup] = useState(false);
+
+  // Local encrypted JSON import state
+  const importInputRef = React.useRef<HTMLInputElement | null>(null);
+  const [pendingImportJson, setPendingImportJson] = useState<string | null>(null);
+  const [importPassword, setImportPassword] = useState('');
+  const [importBusy, setImportBusy] = useState(false);
+  const [importFeedback, setImportFeedback] = useState<{
+    type: 'ok' | 'err';
+    text: string;
+  } | null>(null);
 
   const handlePasswordChange = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -505,24 +517,164 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </form>
         </section>
 
-        {/* Export Encrypted JSON */}
-        <section className="rounded-2xl border border-slate-300/80 bg-white/80 p-4 sm:p-5 dark:border-[#243345] dark:bg-[#111822]/85">
-          <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-            <div>
-              <h2 className="text-sm font-semibold">Export Encrypted Backup</h2>
-              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                Download all notes as an AES-GCM encrypted JSON file.
-              </p>
-            </div>
+        {/* Export / Import Encrypted JSON */}
+        <section className="space-y-4 rounded-2xl border border-slate-300/80 bg-white/80 p-4 sm:p-5 dark:border-[#243345] dark:bg-[#111822]/85">
+          <div>
+            <h2 className="text-sm font-semibold">Encrypted Backup File</h2>
+            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+              Export or restore all notes as an AES-GCM encrypted JSON file—works 100% offline.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={() => void exportEncryptedJson()}
-              className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-100 dark:border-[#2a3b4f] dark:bg-[#17212e] dark:text-slate-200 dark:hover:bg-[#1e2a3a]"
+              disabled={importBusy}
+              onClick={async () => {
+                setImportFeedback(null);
+                try {
+                  await exportEncryptedJson();
+                  setImportFeedback({
+                    type: 'ok',
+                    text: 'Encrypted backup file ready.',
+                  });
+                } catch (err) {
+                  setImportFeedback({
+                    type: 'err',
+                    text:
+                      err instanceof Error
+                        ? err.message
+                        : 'Could not export backup file.',
+                  });
+                }
+              }}
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-100 disabled:opacity-50 dark:border-[#2a3b4f] dark:bg-[#17212e] dark:text-slate-200 dark:hover:bg-[#1e2a3a]"
             >
               <Download className="h-3.5 w-3.5" />
               <span>Export encrypted JSON</span>
             </button>
+
+            <input
+              ref={importInputRef}
+              type="file"
+              accept=".json,application/json"
+              className="hidden"
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (!file) return;
+                setImportFeedback(null);
+                setImportBusy(true);
+                try {
+                  const text = await file.text();
+                  const result = await importEncryptedJson(text);
+                  if (result.status === 'needs_password') {
+                    setPendingImportJson(text);
+                    setImportPassword('');
+                  } else if (result.status === 'error') {
+                    setImportFeedback({ type: 'err', text: result.message });
+                  } else if (result.status === 'restored') {
+                    setImportFeedback({
+                      type: 'ok',
+                      text: `Imported backup (${result.added} added, ${result.updated} updated).`,
+                    });
+                  }
+                } catch (err) {
+                  setImportFeedback({
+                    type: 'err',
+                    text:
+                      err instanceof Error
+                        ? err.message
+                        : 'Could not read backup file.',
+                  });
+                } finally {
+                  setImportBusy(false);
+                }
+              }}
+            />
+
+            <button
+              type="button"
+              disabled={importBusy}
+              onClick={() => importInputRef.current?.click()}
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-100 disabled:opacity-50 dark:border-[#2a3b4f] dark:bg-[#17212e] dark:text-slate-200 dark:hover:bg-[#1e2a3a]"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              <span>{importBusy ? 'Importing…' : 'Import encrypted JSON'}</span>
+            </button>
           </div>
+
+          {pendingImportJson && (
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setImportFeedback(null);
+                setImportBusy(true);
+                try {
+                  const result = await importEncryptedJson(
+                    pendingImportJson,
+                    importPassword,
+                  );
+                  if (result.status === 'error') {
+                    setImportFeedback({ type: 'err', text: result.message });
+                  } else if (result.status === 'restored') {
+                    setPendingImportJson(null);
+                    setImportPassword('');
+                    setImportFeedback({
+                      type: 'ok',
+                      text: `Imported backup (${result.added} added, ${result.updated} updated).`,
+                    });
+                  }
+                } finally {
+                  setImportBusy(false);
+                }
+              }}
+              className="space-y-2.5 rounded-xl border border-sky-500/30 bg-sky-500/10 p-3"
+            >
+              <p className="text-xs font-medium text-sky-900 dark:text-sky-200">
+                This backup file uses a different password or salt. Enter the master password used to create it:
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <input
+                  type="password"
+                  value={importPassword}
+                  onChange={(e) => setImportPassword(e.target.value)}
+                  placeholder="Backup master password"
+                  className="min-w-[180px] flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs outline-none dark:border-[#2a3b4f] dark:bg-[#0d141d]"
+                  required
+                />
+                <button
+                  type="submit"
+                  disabled={importBusy}
+                  className="rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-500 disabled:opacity-50"
+                >
+                  Decrypt & merge
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPendingImportJson(null);
+                    setImportPassword('');
+                  }}
+                  className="rounded-lg px-2.5 py-1.5 text-xs text-slate-500"
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          )}
+
+          {importFeedback && (
+            <p
+              className={`rounded-xl px-3 py-2 text-xs ${
+                importFeedback.type === 'ok'
+                  ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                  : 'bg-rose-500/10 text-rose-600 dark:text-rose-300'
+              }`}
+            >
+              {importFeedback.text}
+            </p>
+          )}
         </section>
       </div>
     </div>

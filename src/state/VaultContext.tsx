@@ -49,11 +49,15 @@ import {
 } from '../firebase/backupService';
 import { useInactivityLock } from '../hooks/useInactivityLock';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
+import {
+  buildEncryptedExportBundle,
+  parseEncryptedExportBundle,
+} from '../crypto/exportBundle';
+import { saveOrShareJsonFile } from '../platform/nativeExport';
 import type {
   AppPreferences,
   BackupStatusState,
   DecryptedNote,
-  EncryptedExportBundle,
   EncryptedNoteRecord,
   UnlockRateLimitState,
   VaultConfigRecord,
@@ -88,6 +92,7 @@ interface VaultContextValue {
   moveToTrash: (id: string) => Promise<void>;
   restoreFromTrash: (id: string) => Promise<void>;
   permanentlyDeleteNote: (id: string) => Promise<void>;
+  emptyTrash: () => Promise<number>;
   changePassword: (
     currentPassword: string,
     newPassword: string,
@@ -99,6 +104,10 @@ interface VaultContextValue {
   restoreFromCloud: (backupPassword?: string) => Promise<RestoreResult>;
   deleteCloudBackup: () => Promise<void>;
   exportEncryptedJson: () => Promise<void>;
+  importEncryptedJson: (
+    rawJson: string,
+    backupPassword?: string,
+  ) => Promise<RestoreResult>;
 }
 
 const VaultContext = createContext<VaultContextValue | null>(null);
@@ -447,7 +456,9 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const permanentlyDeleteNote = useCallback(
     async (id: string) => {
-      setNotes((prev) => prev.filter((n) => n.id !== id));
+      const next = notesRef.current.filter((n) => n.id !== id);
+      notesRef.current = next;
+      setNotes(next);
       await deleteEncryptedNoteLocal(id);
 
       if (user && isOnline) {
@@ -460,6 +471,28 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({
     },
     [isOnline, user],
   );
+
+  const emptyTrash = useCallback(async (): Promise<number> => {
+    const trashedIds = notesRef.current
+      .filter((n) => n.deletedAt !== null)
+      .map((n) => n.id);
+    if (trashedIds.length === 0) return 0;
+
+    const trashedSet = new Set(trashedIds);
+    const remaining = notesRef.current.filter((n) => !trashedSet.has(n.id));
+    notesRef.current = remaining;
+    setNotes(remaining);
+
+    await Promise.all(trashedIds.map((id) => deleteEncryptedNoteLocal(id)));
+
+    if (user && isOnline) {
+      await Promise.allSettled(
+        trashedIds.map((id) => deleteNoteFromCloud(user.uid, id)),
+      );
+    }
+
+    return trashedIds.length;
+  }, [isOnline, user]);
 
   const changePassword = useCallback(
     async (
@@ -729,26 +762,100 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({
       throw new Error('Vault is not initialized.');
     }
     const encryptedNotes = await getAllEncryptedNotes();
-    const bundle: EncryptedExportBundle = {
-      format: 'frostvault-encrypted-export-v1',
-      exportedAt: new Date().toISOString(),
-      vault: config,
-      notes: encryptedNotes,
-    };
-
-    const blob = new Blob([JSON.stringify(bundle, null, 2)], {
-      type: 'application/json',
-    });
-    const url = URL.createObjectURL(blob);
+    const bundle = buildEncryptedExportBundle(config, encryptedNotes);
     const dateSlug = new Date().toISOString().slice(0, 10);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = `frostvault-backup-${dateSlug}.json`;
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-    URL.revokeObjectURL(url);
+    await saveOrShareJsonFile(
+      `frostvault-backup-${dateSlug}.json`,
+      JSON.stringify(bundle, null, 2),
+    );
   }, [vaultConfig]);
+
+  const importEncryptedJson = useCallback(
+    async (rawJson: string, backupPassword?: string): Promise<RestoreResult> => {
+      try {
+        const bundle = parseEncryptedExportBundle(rawJson);
+
+        let bundleKey: CryptoKey | null = null;
+        if (!backupPassword && cryptoKeyRef.current) {
+          const matchesActiveKey = await verifyVaultKey(
+            cryptoKeyRef.current,
+            bundle.vault.verifier,
+          );
+          if (matchesActiveKey) {
+            bundleKey = cryptoKeyRef.current;
+          }
+        }
+
+        if (!bundleKey) {
+          if (!backupPassword) {
+            return { status: 'needs_password' };
+          }
+          const candidateKey = await deriveVaultKey(
+            backupPassword,
+            bundle.vault.salt,
+            bundle.vault.iterations,
+          );
+          const valid = await verifyVaultKey(candidateKey, bundle.vault.verifier);
+          if (!valid) {
+            return {
+              status: 'error',
+              message: 'Incorrect master password for this backup file.',
+            };
+          }
+          bundleKey = candidateKey;
+        }
+
+        const importedNotes = await Promise.all(
+          bundle.notes.map((rec) => decryptNote(bundleKey, rec)),
+        );
+
+        // Onboarding restore from local encrypted file
+        if (!vaultConfig || !cryptoKeyRef.current) {
+          const reset = resetRateLimit();
+          await Promise.all([
+            replaceAllVaultData(bundle.vault, bundle.notes),
+            saveUnlockRateLimit(reset),
+          ]);
+          cryptoKeyRef.current = bundleKey;
+          setVaultConfig(bundle.vault);
+          setRateLimit(reset);
+          const sorted = importedNotes.sort((a, b) => b.updatedAt - a.updatedAt);
+          notesRef.current = sorted;
+          setNotes(sorted);
+          setStatus('unlocked');
+          return {
+            status: 'restored',
+            added: sorted.length,
+            updated: 0,
+          };
+        }
+
+        // Merge with existing unlocked vault using LWW
+        const localKey = cryptoKeyRef.current;
+        const mergeResult = mergeNotesLWW(notesRef.current, importedNotes);
+        const reEncrypted = await Promise.all(
+          mergeResult.merged.map((note) => encryptNote(localKey, note)),
+        );
+        await replaceAllVaultData(vaultConfig, reEncrypted);
+        notesRef.current = mergeResult.merged;
+        setNotes(mergeResult.merged);
+        void scheduleAutoBackup();
+
+        return {
+          status: 'restored',
+          added: mergeResult.addedFromCloud,
+          updated: mergeResult.updatedFromCloud,
+        };
+      } catch (err) {
+        return {
+          status: 'error',
+          message:
+            err instanceof Error ? err.message : 'Failed to import backup file.',
+        };
+      }
+    },
+    [scheduleAutoBackup, vaultConfig],
+  );
 
   const backupStatus: BackupStatusState = useMemo(
     () => ({
@@ -785,6 +892,7 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({
     moveToTrash,
     restoreFromTrash,
     permanentlyDeleteNote,
+    emptyTrash,
     changePassword,
     setLockTimeoutMinutes,
     signInGoogle,
@@ -793,6 +901,7 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({
     restoreFromCloud,
     deleteCloudBackup,
     exportEncryptedJson,
+    importEncryptedJson,
   };
 
   return (

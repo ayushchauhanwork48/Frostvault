@@ -276,9 +276,13 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
         />
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/80 px-4 py-2 text-[11px] text-slate-400 sm:px-7 dark:border-[#1f2d3d] dark:text-slate-500">
-        <span>Created {new Date(note.createdAt).toLocaleString()}</span>
-        <span>Updated {new Date(note.updatedAt).toLocaleString()}</span>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/80 px-4 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] text-[11px] text-slate-400 sm:px-7 dark:border-[#1f2d3d] dark:text-slate-500">
+        <span>
+          {body.trim() ? body.trim().split(/\s+/).length : 0} words · {body.length} chars
+        </span>
+        <span className="truncate">
+          Updated {new Date(note.updatedAt).toLocaleString()}
+        </span>
       </div>
     </div>
   );

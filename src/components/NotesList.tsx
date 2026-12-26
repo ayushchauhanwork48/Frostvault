@@ -21,6 +21,7 @@ interface NotesListProps {
   onChangeSearch: (query: string) => void;
   onSelectNote: (id: string) => void;
   onCreateNote: () => void;
+  onEmptyTrash?: () => void;
 }
 
 function formatNoteDate(timestamp: number): string {
@@ -86,7 +87,14 @@ export const NotesList: React.FC<NotesListProps> = ({
   onChangeSearch,
   onSelectNote,
   onCreateNote,
+  onEmptyTrash,
 }) => {
+  const [confirmEmptyTrash, setConfirmEmptyTrash] = React.useState(false);
+
+  React.useEffect(() => {
+    setConfirmEmptyTrash(false);
+  }, [folder]);
+
   const activeCount = notes.filter((n) => n.deletedAt === null).length;
   const trashCount = notes.filter((n) => n.deletedAt !== null).length;
 
@@ -159,6 +167,50 @@ export const NotesList: React.FC<NotesListProps> = ({
             <span>Trash ({trashCount})</span>
           </button>
         </div>
+
+        {folder === 'trash' && trashCount > 0 && onEmptyTrash && (
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-rose-500/25 bg-rose-500/10 px-2.5 py-1.5 text-xs">
+            {!confirmEmptyTrash ? (
+              <>
+                <span className="text-rose-700 dark:text-rose-200">
+                  {trashCount} item{trashCount === 1 ? '' : 's'} in Trash
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setConfirmEmptyTrash(true)}
+                  className="font-semibold text-rose-600 hover:underline dark:text-rose-300"
+                >
+                  Empty Trash
+                </button>
+              </>
+            ) : (
+              <>
+                <span className="font-medium text-rose-700 dark:text-rose-200">
+                  Delete all forever?
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConfirmEmptyTrash(false);
+                      onEmptyTrash();
+                    }}
+                    className="rounded-md bg-rose-600 px-2 py-0.5 font-medium text-white hover:bg-rose-500"
+                  >
+                    Yes
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmEmptyTrash(false)}
+                    className="rounded-md px-1.5 py-0.5 text-slate-600 hover:bg-slate-200/60 dark:text-slate-300 dark:hover:bg-slate-800"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        )}
       </div>
 
       <div className="flex-1 overflow-y-auto p-3 pb-24 md:pb-4">

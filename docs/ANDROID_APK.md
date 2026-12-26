@@ -1,62 +1,48 @@
-# Build a Downloadable Android APK (PWABuilder + Trusted Web Activity)
+# Build a Downloadable Android APK
 
-FrostVault Notes is configured with Android-ready PNG icons (`192x192`, `512x512`, and `512x512` maskable), a Web App Manifest, and a `/.well-known/assetlinks.json` template so you can generate a shareable `.apk` without installing Android Studio locally—while keeping **Firebase Google Sign-In** and **offline PWA caching** working out of the box.
+FrostVault Notes supports **two** ways to build a downloadable `.apk`:
+
+1. **Native Capacitor APK (Recommended)** — Bundles the entire web app inside the APK so it works 100% offline from the very first launch, full-screen with no browser address bar, native StatusBar tinting, hardware Back button navigation, and native file sharing for encrypted JSON backups.
+2. **PWABuilder + Trusted Web Activity (TWA)** — Wraps your hosted HTTPS PWA URL into an APK.
 
 ---
 
-## Step 1: Deploy FrostVault to HTTPS
-PWABuilder packages your live HTTPS PWA URL into an Android APK. Deploy `dist/` using either **Vercel** or **Firebase Hosting** (configs are already included in `vercel.json` and `firebase.json`):
+## Option 1: Native Capacitor APK (Included in this repo)
 
-### Option A — Firebase Hosting (Recommended if you use Firebase Backup)
+### Prerequisites
+- Node.js 20+
+- Java JDK 21 (or 17+)
+- Android SDK with platform 36 (`ANDROID_HOME` configured or `android/local.properties` pointing to `sdk.dir`)
+
+### Build a Debug/Sideloadable APK
 ```bash
-npm install -g firebase-tools
-firebase login
-npm run build
-firebase deploy
+npm install
+npm run apk:debug
 ```
-Your app will be live at `https://<your-project-id>.web.app`.
+The installable APK is generated at:
+```text
+android/app/build/outputs/apk/debug/app-debug.apk
+```
 
-### Option B — Vercel
-1. Push this project to GitHub/GitLab/Bitbucket and import it at [vercel.com](https://vercel.com).
-2. Add any `VITE_FIREBASE_*` environment variables (from `.env.example`) in Vercel Project Settings.
-3. Deploy to get your `https://<your-app>.vercel.app` URL.
-
-> **Important for Google Sign-In:** Add your deployed domain (`your-app.web.app` or `your-app.vercel.app`) to **Firebase Console → Authentication → Settings → Authorized domains**.
-
----
-
-## Step 2: Generate the `.apk` on PWABuilder
-1. Open [pwabuilder.com](https://www.pwabuilder.com/).
-2. Paste your deployed HTTPS URL (e.g., `https://your-app.web.app`) and click **Start**.
-3. Click **Package for stores → Android → Generate Package**.
-4. In the Android options:
-   - Set **Package ID** (e.g., `app.frostvault.notes`).
-   - Set **App name** to `FrostVault Notes`.
-   - Under **Signing key**, choose **Create new** (or provide your own keystore) and save the downloaded keystore + passwords safely if you plan to publish updates later.
-5. Click **Download Package** and extract the downloaded `.zip`. Inside you will find:
-   - The installable **`.apk`** file (for direct download/sideloading on any Android phone)
-   - An **`assetlinks.json`** file containing your `package_name` and `sha256_cert_fingerprints`.
-
----
-
-## Step 3: Remove the Browser Address Bar (Full-Screen App Mode)
-Without Digital Asset Links verification, Android opens the APK with a Chrome address bar at the top. To make it look 100% native and full-screen:
-
-1. Open the `assetlinks.json` generated inside your PWABuilder `.zip`.
-2. Copy its contents into [`public/.well-known/assetlinks.json`](../public/.well-known/assetlinks.json) (replacing the placeholder values).
-3. Rebuild and redeploy:
+### Build a Signed Release APK (for distribution / Play Store)
+1. Generate a keystore (keep it safe and never commit it to git):
    ```bash
-   npm run build
-   firebase deploy --only hosting
+   keytool -genkey -v -keystore frostvault-release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias frostvault
    ```
-   *(Or push to git if using Vercel.)*
-4. Verify in a browser that `https://<your-domain>/.well-known/assetlinks.json` returns valid JSON (`200 OK`).
+2. Open `android/` in Android Studio → **Build → Generate Signed App Bundle / APK → APK**, or configure `signingConfigs.release` in `android/app/build.gradle` and run:
+   ```bash
+   cd android && ./gradlew assembleRelease
+   ```
+
+### Installing on an Android Phone
+1. Download the `.apk` file onto your Android device (e.g., from a GitHub Release or directly attached file).
+2. Tap the `.apk` and allow **Install unknown apps** for your browser or Files app if prompted.
+3. Open **FrostVault Notes** — it runs full-screen, offline-first, and supports local encrypted backup export/import plus optional Google cloud backup.
 
 ---
 
-## Step 4: Distribute & Install the `.apk` on Any Android Phone
-1. Host the `.apk` file (e.g., GitHub Releases, Google Drive, or your website) and download it on Android.
-2. Tap the downloaded `.apk` and allow **Install unknown apps** for your browser/Files app when prompted.
-3. Open **FrostVault Notes**—it launches full-screen, works offline, and supports Google Sign-In + encrypted cloud backup.
+## Option 2: PWABuilder + Trusted Web Activity (No Local Android SDK)
 
-> **No-APK Alternative:** Any Android user can also open your HTTPS URL in Chrome and tap **⋮ → Install app** to install FrostVault directly onto their home screen with zero sideloading prompts.
+1. Deploy `dist/` to HTTPS via **Vercel** or **Firebase Hosting** (`vercel.json` and `firebase.json` are included).
+2. Open [pwabuilder.com](https://www.pwabuilder.com/), paste your HTTPS URL, and click **Package for stores → Android → Generate Package**.
+3. Copy the generated `assetlinks.json` **array** (not the PWABuilder analysis report) into [`public/.well-known/assetlinks.json`](../public/.well-known/assetlinks.json) and redeploy so Android removes the Chrome address bar.

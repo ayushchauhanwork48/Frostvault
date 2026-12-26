@@ -1,4 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { App as CapacitorApp } from '@capacitor/app';
+import { StatusBar, Style } from '@capacitor/status-bar';
 import { Lock, Moon, Plus, Settings, Snowflake, Sun } from 'lucide-react';
 import { BackupBanner } from './components/BackupBanner';
 import { LockScreen } from './components/LockScreen';
@@ -22,12 +25,44 @@ const VaultWorkspace: React.FC = () => {
     moveToTrash,
     restoreFromTrash,
     permanentlyDeleteNote,
+    emptyTrash,
   } = useVault();
 
   const [view, setView] = useState<'notes' | 'settings'>('notes');
   const [folder, setFolder] = useState<NoteFolder>('active');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    void StatusBar.setStyle({
+      style: theme === 'dark' ? Style.Dark : Style.Light,
+    }).catch(() => {});
+    void StatusBar.setBackgroundColor({
+      color: theme === 'dark' ? '#0b1016' : '#e7edf3',
+    }).catch(() => {});
+  }, [theme]);
+
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    const listenerPromise = CapacitorApp.addListener('backButton', () => {
+      if (status === 'unlocked') {
+        if (view === 'settings') {
+          setView('notes');
+          return;
+        }
+        if (selectedNoteId) {
+          setSelectedNoteId(null);
+          return;
+        }
+      }
+      void CapacitorApp.exitApp();
+    });
+
+    return () => {
+      void listenerPromise.then((handle) => handle.remove());
+    };
+  }, [status, view, selectedNoteId]);
 
   const selectedNote = useMemo(
     () => notes.find((n) => n.id === selectedNoteId) ?? null,
@@ -85,7 +120,7 @@ const VaultWorkspace: React.FC = () => {
   return (
     <div className="winter-backdrop flex h-full flex-col overflow-hidden">
       {/* Top Bar */}
-      <header className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-300/70 bg-white/70 px-3 py-2.5 backdrop-blur-md sm:px-5 dark:border-[#1f2d3d] dark:bg-[#0e151f]/80">
+      <header className="pt-safe flex shrink-0 items-center justify-between gap-2 border-b border-slate-300/70 bg-white/70 px-3 py-2.5 backdrop-blur-md sm:px-5 dark:border-[#1f2d3d] dark:bg-[#0e151f]/80">
         <div className="flex items-center gap-2.5">
           <div className="flex h-8 w-8 items-center justify-center rounded-xl border border-sky-400/30 bg-sky-500/10 text-sky-600 dark:text-sky-300">
             <Snowflake className="h-4 w-4" />
@@ -183,6 +218,9 @@ const VaultWorkspace: React.FC = () => {
                   onChangeSearch={setSearchQuery}
                   onSelectNote={(id) => setSelectedNoteId(id)}
                   onCreateNote={() => void handleCreateNote()}
+                  onEmptyTrash={() => {
+                    void emptyTrash().then(() => setSelectedNoteId(null));
+                  }}
                 />
               </div>
 

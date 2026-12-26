@@ -8,6 +8,7 @@ import {
   ShieldAlert,
   Snowflake,
   Sun,
+  Upload,
 } from 'lucide-react';
 import { useVault } from '../state/VaultContext';
 import type { ThemeMode } from '../hooks/useTheme';
@@ -27,6 +28,7 @@ export const OnboardingSetup: React.FC<OnboardingSetupProps> = ({
     signInGoogle,
     signOutGoogle,
     restoreFromCloud,
+    importEncryptedJson,
     user,
     firebaseConfigured,
     isOnline,
@@ -41,6 +43,8 @@ export const OnboardingSetup: React.FC<OnboardingSetupProps> = ({
 
   const [restoreMode, setRestoreMode] = useState(false);
   const [restorePassword, setRestorePassword] = useState('');
+  const [localBackupJson, setLocalBackupJson] = useState<string | null>(null);
+  const fileInputRef = React.useRef<HTMLInputElement | null>(null);
 
   const handleCreateVault = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -81,12 +85,18 @@ export const OnboardingSetup: React.FC<OnboardingSetupProps> = ({
     e.preventDefault();
     setError(null);
     if (!restorePassword) {
-      setError('Enter your existing master password to decrypt your cloud backup.');
+      setError(
+        localBackupJson
+          ? 'Enter the master password for your encrypted backup file.'
+          : 'Enter your existing master password to decrypt your cloud backup.',
+      );
       return;
     }
     setSubmitting(true);
     try {
-      const result = await restoreFromCloud(restorePassword);
+      const result = localBackupJson
+        ? await importEncryptedJson(localBackupJson, restorePassword)
+        : await restoreFromCloud(restorePassword);
       if (result.status === 'empty') {
         setError('No cloud backup was found for this Google account. Create a new vault below.');
         setRestoreMode(false);
@@ -204,7 +214,9 @@ export const OnboardingSetup: React.FC<OnboardingSetupProps> = ({
                 htmlFor="restore-password"
                 className="mb-1.5 block text-xs font-medium text-slate-600 dark:text-slate-300"
               >
-                Master password for cloud backup
+                {localBackupJson
+                  ? 'Master password for backup file'
+                  : 'Master password for cloud backup'}
               </label>
               <input
                 id="restore-password"
@@ -228,6 +240,8 @@ export const OnboardingSetup: React.FC<OnboardingSetupProps> = ({
                 type="button"
                 onClick={() => {
                   setRestoreMode(false);
+                  setLocalBackupJson(null);
+                  setRestorePassword('');
                   setError(null);
                 }}
                 className="flex-1 rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-100 dark:border-[#2a3b4f] dark:text-slate-300 dark:hover:bg-[#17212e]"
@@ -245,8 +259,40 @@ export const OnboardingSetup: React.FC<OnboardingSetupProps> = ({
           </form>
         )}
 
-        <div className="mt-6 border-t border-slate-200 pt-5 dark:border-[#243345]">
-          <div className="mb-2 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+        <div className="mt-6 space-y-2.5 border-t border-slate-200 pt-5 dark:border-[#243345]">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".json,application/json"
+            className="hidden"
+            onChange={async (e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (!file) return;
+              setError(null);
+              try {
+                const text = await file.text();
+                setLocalBackupJson(text);
+                setRestorePassword('');
+                setRestoreMode(true);
+              } catch {
+                setError('Could not read the selected backup file.');
+              }
+            }}
+          />
+
+          {!restoreMode && (
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50 dark:border-[#2a3b4f] dark:bg-[#17212e] dark:text-slate-200 dark:hover:bg-[#1d2939]"
+            >
+              <Upload className="h-3.5 w-3.5 text-sky-500" />
+              <span>Restore from encrypted JSON backup file</span>
+            </button>
+          )}
+
+          <div className="flex items-center justify-between pt-1 text-xs text-slate-500 dark:text-slate-400">
             <span className="font-medium">Optional cloud backup</span>
             <span>Works offline without sign-in</span>
           </div>
