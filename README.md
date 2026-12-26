@@ -2,6 +2,12 @@
 
 A fast, installable (PWA) password-protected notes app with a gloomy winter aesthetic, zero-knowledge client-side encryption, offline IndexedDB storage, and optional Google Sign-In + encrypted Cloud Firestore backup.
 
+## Download Android APK
+
+**[⬇️ Download FrostVault-Notes-v1.0.0.apk (4.8 MB)](https://github.com/ayushchauhanwork48/Frostvault/raw/main/releases/FrostVault-Notes-v1.0.0.apk)**
+
+*Tap the link on your Android phone to download, then open the APK and allow **Install unknown apps** if prompted.*
+
 ## Features
 
 - **Zero-Knowledge Encryption:** Master password derives an `AES-GCM-256` key in memory via `PBKDF2-SHA256` (600,000 iterations, random 16-byte salt). No plaintext notes or passwords are ever stored in `localStorage`, IndexedDB, logs, or Firestore.
