@@ -4,7 +4,7 @@ A fast, installable (PWA) password-protected notes app with a gloomy winter aest
 
 ## Download Android APK
 
-**[⬇️ Download FrostVault-Notes-v1.0.0.apk (4.8 MB)](https://github.com/ayushchauhanwork48/Frostvault/raw/main/releases/FrostVault-Notes-v1.0.0.apk)**
+**[⬇️ Download FrostVault-Notes-v1.0.0.apk (6.4 MB)](https://github.com/ayushchauhanwork48/Frostvault/raw/main/releases/FrostVault-Notes-v1.0.0.apk)**
 
 *Tap the link on your Android phone to download, then open the APK and allow **Install unknown apps** if prompted.*
 
